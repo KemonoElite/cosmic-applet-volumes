@@ -97,7 +97,8 @@ Shares are handled through GVfs/GIO, like phones, and appear in the same list wi
 icon. Three sources feed that list:
 
 - **Shares you add.** "Connect to server…" at the bottom of the popup takes an address such as
-  `smb://nas/media`, `nfs://nas/export` or `sftp://me@nas/home/me/docs`. Once it has mounted successfully the address is saved to
+  `smb://nas/media`, `nfs://nas/export` or `sftp://me@nas/home/me/docs`. The three
+  formats are listed under the field; tapping one starts the address with that scheme. Once it has mounted successfully the address is saved to
   `~/.config/cosmic-ext-applet-volumes/shares` (one address per line, never a password) so the share
   stays in the list after you unmount it. GVfs forgets unmounted shares, which is why the applet keeps
   its own list. While a saved share is unmounted, the button at the end of its row removes it from

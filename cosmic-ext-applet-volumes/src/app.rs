@@ -125,6 +125,8 @@ pub enum Message {
     /// The user's answer to a question from GVfs: a choice by index, or `None` to cancel.
     Choose(Option<usize>),
     ConnectToggle,
+    /// Start the address with one of the example schemes (`smb://`, ...).
+    ConnectExample(&'static str),
     ConnectInput(String),
     ConnectSubmit,
     ForgetShare(String),
@@ -243,6 +245,7 @@ impl cosmic::Application for VolumesApplet {
             | Message::CredentialCancel
             | Message::Choose(_)
             | Message::ConnectToggle
+            | Message::ConnectExample(_)
             | Message::ConnectInput(_)
             | Message::ConnectSubmit
             | Message::ForgetShare(_) => return self.update_shares(message),
@@ -509,6 +512,13 @@ impl VolumesApplet {
                     return widget::text_input::focus::<cosmic::Action<Message>>(connect_id());
                 }
             }
+            Message::ConnectExample(scheme) => {
+                self.connect = Some(scheme.to_string());
+                return Task::batch([
+                    widget::text_input::focus::<cosmic::Action<Message>>(connect_id()),
+                    widget::text_input::move_cursor_to_end::<cosmic::Action<Message>>(connect_id()),
+                ]);
+            }
             Message::ConnectInput(text) => self.connect = Some(text),
             Message::ConnectSubmit => return self.connect_to_server(),
             Message::ForgetShare(id) => {
@@ -734,6 +744,10 @@ impl VolumesApplet {
                         .id(connect_id())
                         .on_input(Message::ConnectInput)
                         .on_submit(|_| Message::ConnectSubmit),
+                    text::caption(fl!("connect-examples")),
+                    example_row(fl!("example-smb"), "smb://server/share", "smb://"),
+                    example_row(fl!("example-nfs"), "nfs://server/export", "nfs://"),
+                    example_row(fl!("example-sftp"), "sftp://user@server/folder", "sftp://"),
                     row![
                         button::standard(fl!("cancel")).on_press(Message::ConnectToggle),
                         button::suggested(fl!("connect")).on_press(Message::ConnectSubmit),
@@ -776,6 +790,21 @@ fn udisks_subscription() -> Subscription<Event> {
     Subscription::run_with("cosmic-ext-applet-volumes/udisks", |_| {
         stream::channel(8, watch::run)
     })
+}
+
+/// One line of the "how to write an address" list: what it is, and an example you can tap to
+/// start typing that kind of address.
+fn example_row<'a>(
+    label: String,
+    example: &'static str,
+    scheme: &'static str,
+) -> Element<'a, Message> {
+    row![
+        text::caption(label).width(Length::Fill),
+        button::link(example).on_press(Message::ConnectExample(scheme)),
+    ]
+    .align_y(Alignment::Center)
+    .into()
 }
 
 fn gvfs_subscription() -> Subscription<gvfs::Event> {
