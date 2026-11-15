@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Phones (MTP) and network shares (Samba/SMB, NFS), through GIO/GVfs.
+//! Phones (MTP) and network shares (Samba/SMB, NFS, SFTP), through GIO/GVfs.
 //!
 //! None of these are disks, so UDisks2 never sees them. On Linux desktops they are GVfs's job:
 //! phones show up in GIO as volumes with an `mtp://` activation root, shares as mounts of
-//! `smb://` or `nfs://` locations (or as kernel `cifs`/`nfs` mounts, which GIO reports too). That
+//! `smb://`, `nfs://` or `sftp://` locations (or as kernel `cifs`/`nfs` mounts, which GIO reports too). That
 //! is the same route COSMIC Files and GNOME Files use.
 //!
 //! GIO objects are not `Send` and their signals need a GLib main loop, so all of it lives on one
@@ -42,7 +42,7 @@ type Classify = fn(&gio::Volume) -> Option<Kind>;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Kind {
     Phone,
-    /// A Samba or NFS share.
+    /// A Samba, NFS or SFTP share.
     Share,
 }
 
@@ -107,6 +107,17 @@ pub struct CredentialRequest {
     pub default_domain: String,
 }
 
+/// GVfs wants a decision before it goes on, e.g. whether to trust an SSH server it has not seen
+/// before ("The identity sent by the remote computer is SHA256:…").
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QuestionRequest {
+    pub request: u64,
+    /// The device being mounted.
+    pub device: String,
+    pub message: String,
+    pub choices: Vec<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Credentials {
     pub username: String,
@@ -121,6 +132,7 @@ pub enum Event {
     Ready(Handle),
     Devices(Vec<Device>),
     Credentials(CredentialRequest),
+    Question(QuestionRequest),
 }
 
 enum Command {
@@ -130,6 +142,8 @@ enum Command {
     SetSaved(Vec<String>),
     /// The user's answer to a [`CredentialRequest`]; `None` cancels.
     Answer(u64, Option<Credentials>),
+    /// The user's answer to a [`QuestionRequest`]: the index of the choice, or `None` to cancel.
+    Choose(u64, Option<usize>),
 }
 
 /// Cheap to clone; talks to the GIO thread.
@@ -176,6 +190,12 @@ impl Handle {
         let _ = self
             .commands
             .unbounded_send(Command::Answer(request, credentials));
+    }
+
+    pub fn choose(&self, request: u64, choice: Option<usize>) {
+        let _ = self
+            .commands
+            .unbounded_send(Command::Choose(request, choice));
     }
 }
 
@@ -234,7 +254,7 @@ impl Ctx {
     fn operation(&self, device: &str) -> gio::MountOperation {
         let operation = gio::MountOperation::new();
         let ctx = self.clone();
-        let device = device.to_string();
+        let password_device = device.to_string();
         operation.connect_ask_password(
             move |operation, message, default_user, default_domain, flags| {
                 // The signal's default handler answers "unhandled" as soon as ours returns, which
@@ -245,12 +265,12 @@ impl Ctx {
                 ctx.next_request.set(request + 1);
                 ctx.pending
                     .borrow_mut()
-                    .insert(request, (operation.clone(), device.clone()));
+                    .insert(request, (operation.clone(), password_device.clone()));
                 let _ = ctx
                     .events
                     .unbounded_send(Event::Credentials(CredentialRequest {
                         request,
-                        device: device.clone(),
+                        device: password_device.clone(),
                         message: message.to_string(),
                         username: flags.contains(gio::AskPasswordFlags::NEED_USERNAME),
                         domain: flags.contains(gio::AskPasswordFlags::NEED_DOMAIN),
@@ -261,7 +281,44 @@ impl Ctx {
                     }));
             },
         );
+
+        let ctx = self.clone();
+        let device = device.to_string();
+        // No typed `connect_ask_question` exists in the bindings (its string-array argument is
+        // not covered), so connect by name and unpack the arguments by hand.
+        operation.connect_local("ask-question", false, move |args| {
+            let operation = args.first()?.get::<gio::MountOperation>().ok()?;
+            let message = args.get(1)?.get::<String>().ok()?;
+            let choices = args.get(2)?.get::<Vec<String>>().ok()?;
+            // Same as for passwords: the default handler would answer "unhandled" right away.
+            operation.stop_signal_emission_by_name("ask-question");
+            let request = ctx.next_request.get();
+            ctx.next_request.set(request + 1);
+            ctx.pending
+                .borrow_mut()
+                .insert(request, (operation, device.clone()));
+            let _ = ctx.events.unbounded_send(Event::Question(QuestionRequest {
+                request,
+                device: device.clone(),
+                message,
+                choices,
+            }));
+            None
+        });
         operation
+    }
+
+    fn choose(&self, request: u64, choice: Option<usize>) {
+        let Some((operation, device)) = self.pending.borrow_mut().remove(&request) else {
+            return;
+        };
+        if let Some(index) = choice.and_then(|index| i32::try_from(index).ok()) {
+            operation.set_choice(index);
+            operation.reply(gio::MountOperationResult::Handled);
+        } else {
+            self.cancelled.borrow_mut().insert(device);
+            operation.reply(gio::MountOperationResult::Aborted);
+        }
     }
 
     fn answer(&self, request: u64, credentials: Option<Credentials>) {
@@ -443,30 +500,33 @@ fn snapshot(ctx: &Ctx) -> Vec<Device> {
         }
     }
 
-    // Shares the user added: listed even when not mounted (GVfs forgets unmounted ones).
-    let mut known = HashSet::new();
+    // Shares the user added: listed even when not mounted (GVfs forgets unmounted ones). A mount
+    // can be bigger than the address (SFTP mounts the whole host), so the question is whether
+    // some mount covers it, and what gets opened is the address itself.
+    let mut used = HashSet::new();
     for uri in ctx.saved.borrow().iter() {
-        let key = shares::key(uri);
-        let mount = mounts
+        let mounted = mounts
             .iter()
-            .find(|mount| shares::key(&mount.root().uri()) == key);
+            .position(|mount| shares::covers(&mount.root().uri(), uri));
+        if let Some(index) = mounted {
+            used.insert(index);
+        }
         devices.push(Device {
             id: uri.clone(),
             name: shares::display_name(uri),
             kind: Kind::Share,
-            location: mount.map(|mount| location_of(&mount.root())),
+            location: mounted.map(|_| location_of(&gio::File::for_uri(uri))),
             saved: true,
         });
-        known.insert(key);
     }
 
     // Shares mounted some other way (the file manager, mount(8)); nothing to remember about them.
     let kernel_mounts = shares::network_mount_points();
-    for mount in &mounts {
+    for (index, mount) in mounts.iter().enumerate() {
         let root = mount.root();
         if mount.volume().is_some()
             || !is_network_mount(&root, &kernel_mounts)
-            || known.contains(&shares::key(&root.uri()))
+            || used.contains(&index)
         {
             continue;
         }
@@ -541,6 +601,7 @@ async fn execute(ctx: &Ctx, command: Command) {
         }
         Command::SetSaved(saved) => *ctx.saved.borrow_mut() = saved,
         Command::Answer(request, credentials) => ctx.answer(request, credentials),
+        Command::Choose(request, choice) => ctx.choose(request, choice),
     }
 }
 
@@ -615,11 +676,12 @@ async fn mount_share(ctx: &Ctx, uri: &str) -> Result<Location, String> {
     }
 
     for _ in 0..MOUNT_SETTLE_TRIES {
-        if let Ok(mount) = file.find_enclosing_mount(gio::Cancellable::NONE) {
-            return Ok(ready_location(&mount.root()).await);
+        if file.find_enclosing_mount(gio::Cancellable::NONE).is_ok() {
+            break;
         }
         glib::timeout_future(MOUNT_SETTLE_STEP).await;
     }
+    // The address itself, not the mount root: it may point inside the share.
     Ok(ready_location(&file).await)
 }
 
@@ -627,13 +689,11 @@ async fn unmount(ctx: &Ctx, id: &str) -> Result<(), String> {
     let mount = match find(ctx, id)? {
         Target::Volume(volume) => volume.get_mount(),
         Target::Mount(mount) => Some(mount),
-        Target::Share(uri) => {
-            let key = shares::key(&uri);
-            ctx.monitor
-                .mounts()
-                .into_iter()
-                .find(|mount| shares::key(&mount.root().uri()) == key)
-        }
+        Target::Share(uri) => ctx
+            .monitor
+            .mounts()
+            .into_iter()
+            .find(|mount| shares::covers(&mount.root().uri(), &uri)),
     };
     let Some(mount) = mount else {
         return Ok(()); // already unmounted

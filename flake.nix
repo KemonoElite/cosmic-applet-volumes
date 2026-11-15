@@ -104,9 +104,9 @@
       };
 
       # NixOS module: installs the applet and turns on the two services it relies on: UDisks2
-      # (disks) and GVfs (phones over MTP and Samba/NFS shares: its nixpkgs package is built with
-      # libmtp, samba and libnfs, and the module brings the libmtp udev rules, FUSE and the GIO
-      # modules). services.desktopManager.cosmic already enables both as a side effect of
+      # (disks) and GVfs (phones over MTP and Samba, NFS and SFTP shares: its nixpkgs package is
+      # built with libmtp, samba and libnfs and hard-codes the path to openssh's ssh, and the
+      # module brings the libmtp udev rules, FUSE and the GIO modules). services.desktopManager.cosmic already enables both as a side effect of
       # enabling gvfs; this makes the dependency explicit.
       #   imports = [ inputs.volumes.nixosModules.default ];
       #   programs.cosmic-ext-applet-volumes.enable = true;

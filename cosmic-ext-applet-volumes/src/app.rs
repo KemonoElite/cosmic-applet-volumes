@@ -48,6 +48,8 @@ pub struct VolumesApplet {
     saved: Vec<String>,
     /// GVfs is waiting for a user name and password.
     credentials: Option<CredentialForm>,
+    /// GVfs is waiting for a decision, e.g. whether to trust an SSH server's identity.
+    question: Option<gvfs::QuestionRequest>,
     /// The "Connect to server" address field, `Some` while it is open.
     connect: Option<String>,
     /// Volumes with a mount/unmount in flight.
@@ -120,6 +122,8 @@ pub enum Message {
     CredentialEdit(CredentialField),
     CredentialSubmit,
     CredentialCancel,
+    /// The user's answer to a question from GVfs: a choice by index, or `None` to cancel.
+    Choose(Option<usize>),
     ConnectToggle,
     ConnectInput(String),
     ConnectSubmit,
@@ -153,6 +157,7 @@ impl cosmic::Application for VolumesApplet {
                 gvfs: None,
                 saved: shares::load(),
                 credentials: None,
+                question: None,
                 connect: None,
                 busy: HashSet::new(),
                 busy_devices: HashSet::new(),
@@ -192,6 +197,7 @@ impl cosmic::Application for VolumesApplet {
             Message::Gvfs(gvfs::Event::Credentials(request)) => {
                 self.credentials = Some(CredentialForm::new(request));
             }
+            Message::Gvfs(gvfs::Event::Question(request)) => self.question = Some(request),
             Message::Open(location) => return self.open(location),
             Message::Mount(path) => {
                 self.error = None;
@@ -235,6 +241,7 @@ impl cosmic::Application for VolumesApplet {
             Message::CredentialEdit(_)
             | Message::CredentialSubmit
             | Message::CredentialCancel
+            | Message::Choose(_)
             | Message::ConnectToggle
             | Message::ConnectInput(_)
             | Message::ConnectSubmit
@@ -287,6 +294,12 @@ impl cosmic::Application for VolumesApplet {
                     .align_y(Alignment::Center)
                     .spacing(space_s),
                 ))
+                .push(padded_control(divider::horizontal::default()).padding([space_xxs, space_s]));
+        }
+
+        if let Some(question) = &self.question {
+            content = content
+                .push(Self::question_view(question))
                 .push(padded_control(divider::horizontal::default()).padding([space_xxs, space_s]));
         }
 
@@ -485,6 +498,11 @@ impl VolumesApplet {
             }
             Message::CredentialSubmit => self.answer_credentials(true),
             Message::CredentialCancel => self.answer_credentials(false),
+            Message::Choose(choice) => {
+                if let (Some(question), Some(handle)) = (self.question.take(), &self.gvfs) {
+                    handle.choose(question.request, choice);
+                }
+            }
             Message::ConnectToggle => {
                 if self.connect.take().is_none() {
                     self.connect = Some(String::new());
@@ -606,6 +624,35 @@ impl VolumesApplet {
                 None
             },
         })
+    }
+
+    /// A decision GVfs wants, shown in full: for an SSH server's identity the message carries the
+    /// fingerprint, which is the whole point of asking.
+    fn question_view(question: &gvfs::QuestionRequest) -> Element<'_, Message> {
+        let Spacing {
+            space_xxs, space_s, ..
+        } = theme::active().cosmic().spacing;
+        let (heading, detail) = question
+            .message
+            .split_once('\n')
+            .unwrap_or((question.message.as_str(), ""));
+
+        let mut fields =
+            column![text::heading(heading), text::body(detail.trim())].spacing(space_xxs);
+        let mut choices = column![].spacing(space_xxs);
+        for (index, choice) in question.choices.iter().enumerate() {
+            choices = choices
+                .push(button::standard(choice.as_str()).on_press(Message::Choose(Some(index))));
+        }
+        fields = fields.push(choices);
+        // GVfs normally offers its own way out ("Cancel Login"); make sure there always is one.
+        if question.choices.len() < 2 {
+            fields = fields.push(
+                row![button::standard(fl!("cancel")).on_press(Message::Choose(None))]
+                    .spacing(space_s),
+            );
+        }
+        padded_control(fields).into()
     }
 
     /// The user name and password GVfs asked for.

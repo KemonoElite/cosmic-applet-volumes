@@ -1,8 +1,8 @@
 # Volumes
 
 A panel applet for the [COSMIC](https://github.com/pop-os/cosmic-epoch) desktop that lists your
-volumes (USB sticks, SD cards, discs, external disks, Android phones, Samba and NFS shares) and lets
-you open, mount and safely remove them. Like macOS, where every disk shows up under `/Volumes`.
+volumes (USB sticks, SD cards, discs, external disks, Android phones, Samba, NFS and SFTP shares) and
+lets you open, mount and safely remove them. Like macOS, where every disk shows up under `/Volumes`.
 
 > **No maintainer, no support, no warranty.** This project is not maintained. There is nobody to
 > report bugs to and nobody who will fix them. It is provided as is and you use it entirely at your
@@ -26,7 +26,7 @@ recipes.
   mounted, powers it off (or ejects the disc), i.e. "safe to remove".
 - **Android phones** (and other MTP devices) are listed too, with a phone icon, and mounted and
   unmounted the same way. See "Phones" below for what the phone has to do.
-- **Network shares** (Samba/SMB and NFS) are listed too: ones that are already mounted, however they
+- **Network shares** (Samba/SMB, NFS and SFTP) are listed too: ones that are already mounted, however they
   got mounted, plus ones you add with "Connect to server…". See "Network shares" below.
 - The list updates live when drives are plugged in, unplugged, mounted or unmounted.
 - Failures (device busy, permission denied, ...) are shown in the popup with the daemon's own
@@ -69,7 +69,8 @@ a Wayland session).
 At run time it needs the UDisks2 service (`udisks2`, present on practically every desktop distro)
 and a running polkit authentication agent for actions that need authorisation. Phones additionally
 and network shares need **GVfs with its backends** (`gvfs-backends`: MTP through libmtp, SMB through
-libsmbclient, NFS through libnfs), the same thing COSMIC Files and GNOME Files use. Without it the
+libsmbclient, NFS through libnfs, SFTP through the `ssh` client, which must be installed; nixpkgs'
+gvfs bundles it), the same thing COSMIC Files and GNOME Files use. Without it the
 applet still works; phones and shares just are not listed.
 
 ## Phones
@@ -96,7 +97,7 @@ Shares are handled through GVfs/GIO, like phones, and appear in the same list wi
 icon. Three sources feed that list:
 
 - **Shares you add.** "Connect to server…" at the bottom of the popup takes an address such as
-  `smb://nas/media` or `nfs://nas/export`. Once it has mounted successfully the address is saved to
+  `smb://nas/media`, `nfs://nas/export` or `sftp://me@nas/home/me/docs`. Once it has mounted successfully the address is saved to
   `~/.config/cosmic-ext-applet-volumes/shares` (one address per line, never a password) so the share
   stays in the list after you unmount it. GVfs forgets unmounted shares, which is why the applet keeps
   its own list. While a saved share is unmounted, the button at the end of its row removes it from
@@ -114,11 +115,26 @@ icon. Three sources feed that list:
 
 NFS needs no login for the usual `AUTH_SYS` exports, so nothing is asked.
 
+**SFTP** works through GVfs's SFTP backend, which drives the `ssh` client. The first time you connect
+to a server GVfs asks whether to trust its identity, and the popup shows that question in full,
+including the server's fingerprint, with GVfs's own choices ("Log In Anyway" / "Cancel Login").
+Check the fingerprint if it matters; that question is a security decision and the applet makes no
+choice for you. (GVfs does not ask for servers on the same machine.) Then comes the login: a
+password, plus the user name if the address has none. Key passphrases from your `ssh` setup go
+through the same password form, and an `ssh-agent` needs no prompt at all. Two details differ
+from the other protocols:
+
+- GVfs always mounts the **whole host** (`sftp://me@nas/`), even when the address has a folder in it.
+  The applet still lists the address you saved as mounted, and opens that folder, not the host root.
+  The same is true for an address inside an SMB share or NFS export.
+- The user name is part of the login: `sftp://alice@nas` and `sftp://bob@nas` are different entries
+  and mounted independently.
+
 If a share cannot be mounted the popup shows GVfs's message plus a reminder to check the address,
 login and share name. GVfs's SMB backend is terse: a wrong host name and a wrong password can both come
 back as "Failed to mount Windows share: Invalid argument".
 
-Not included: other protocols GVfs supports (SFTP, WebDAV, FTP), and browsing the network for servers.
+Not included: other protocols GVfs supports (WebDAV, FTP), and browsing the network for servers.
 
 ## Nix
 
@@ -181,10 +197,13 @@ services or edit system files:
 
 - against GIO's built-in volume monitor, using a loop-mounted image listed in `/etc/fstab`
   (listing, mounting, unmounting, and changes made from outside the applet arriving as signals);
-- against a **real Samba server and a real NFS server (nfs-ganesha) through real GVfs** on a private
-  session bus: saved shares listed while unmounted, the password prompt (cancel, wrong password then
-  right password, guest), file contents read back through the mounted path, unmount, an unreachable
-  server, and an NFS path that is not exported.
+- against a **real Samba server, a real NFS server (nfs-ganesha) and a real OpenSSH server through
+  real GVfs** on a private session bus: saved shares listed while unmounted, the password prompt
+  (cancel, wrong password then right password, guest), file contents read back through the mounted
+  path, addresses that point inside a share, unmount, an unreachable server, an NFS path that is not
+  exported, and for SFTP the host-key question (cancelled, then trusted), a password-only prompt, and
+  two users on one host staying separate. The SSH server ran in its own network namespace because
+  GVfs does not ask about host keys for a server on the same machine.
 
 Not tested: kernel `cifs`/`nfs` mounts and `fstab` network entries (the test machine's kernel had
 neither filesystem; only the detection logic is unit-tested), and any real phone.
@@ -222,7 +241,7 @@ to their `Cargo.lock`.
 
 ## Not covered
 
-- **Other network protocols** (SFTP, WebDAV, FTP), **browsing the network for servers**, and
+- **Other network protocols** (WebDAV, FTP), **browsing the network for servers**, and
   **iPhones**: not included.
 - **Unlocking encrypted (LUKS) volumes**: an already unlocked volume is shown and removable;
   locked ones are not listed.

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Network shares (Samba/SMB and NFS): addresses, the saved-shares file, and telling network
+//! Network shares (Samba/SMB, NFS and SFTP): addresses, the saved-shares file, and telling network
 //! mounts apart from local ones. Pure logic, no GIO, so it can be tested on its own.
 
 use std::{
@@ -9,7 +9,7 @@ use std::{
 };
 
 /// URI schemes GVfs serves for the protocols this applet supports.
-const SCHEMES: &[&str] = &["smb", "nfs"];
+const SCHEMES: &[&str] = &["smb", "nfs", "sftp"];
 
 /// Filesystem types of kernel mounts that are network shares.
 const NETWORK_FS: &[&str] = &["nfs", "nfs4", "cifs", "smb3", "smbfs"];
@@ -18,7 +18,7 @@ const NETWORK_FS: &[&str] = &["nfs", "nfs4", "cifs", "smb3", "smbfs"];
 pub enum AddressError {
     /// Not `smb://host/...` or `nfs://host/...`.
     Invalid,
-    /// `smb://user:secret@host/...`: it would be written to disk in plain text.
+    /// `smb://user:secret@host/...` (or `sftp://`): it would be written to disk in plain text.
     PasswordInAddress,
 }
 
@@ -27,7 +27,7 @@ pub fn is_share_scheme(scheme: &str) -> bool {
     SCHEMES.iter().any(|s| s.eq_ignore_ascii_case(scheme))
 }
 
-/// True for anything that looks like `smb://...` or `nfs://...`.
+/// True for anything that looks like `smb://...`, `nfs://...` or `sftp://...`.
 #[must_use]
 pub fn is_share_uri(text: &str) -> bool {
     text.split_once("://")
@@ -43,6 +43,8 @@ fn split(address: &str) -> Result<(String, Option<&str>, String, &str), AddressE
     }
     let (authority, path) = rest.find('/').map_or((rest, ""), |i| rest.split_at(i));
     let (userinfo, host) = match authority.rsplit_once('@') {
+        // An `@` with nothing in front of it is a typo, not "no user".
+        Some(("", _)) => return Err(AddressError::Invalid),
         Some((user, host)) => (Some(user), host),
         None => (None, authority),
     };
@@ -60,7 +62,7 @@ fn split(address: &str) -> Result<(String, Option<&str>, String, &str), AddressE
 /// Clean up what the user typed into "Connect to server".
 ///
 /// # Errors
-/// [`AddressError::Invalid`] when it is not an SMB or NFS address, and
+/// [`AddressError::Invalid`] when it is not an SMB, NFS or SFTP address, and
 /// [`AddressError::PasswordInAddress`] when it carries a password.
 pub fn normalize(input: &str) -> Result<String, AddressError> {
     let input = input.trim().replace(' ', "%20");
@@ -74,23 +76,48 @@ pub fn normalize(input: &str) -> Result<String, AddressError> {
 
 /// What identifies a share regardless of how it was spelled: GVfs may add or drop the user name
 /// and a trailing slash in the URI it reports for a mount.
+///
+/// The one exception is SFTP, where the user name is part of the login: `alice@host` and
+/// `bob@host` are different connections.
 #[must_use]
 pub fn key(uri: &str) -> String {
     split(uri).map_or_else(
         |_| uri.trim_end_matches('/').to_string(),
-        |(scheme, _, host, path)| format!("{scheme}://{host}{path}"),
+        |(scheme, userinfo, host, path)| {
+            let user = match (scheme.as_str(), userinfo) {
+                ("sftp", Some(user)) => format!("{user}@"),
+                _ => String::new(),
+            };
+            format!("{scheme}://{user}{host}{path}")
+        },
     )
 }
 
-/// `smb://nas/Family Photos` becomes "Family Photos on nas".
+/// Does a mount whose root is `mount_root` contain `address`? GVfs mounts a whole share (SMB,
+/// NFS) or a whole host (SFTP) even when the address points deeper, so
+/// `sftp://me@host/home/me/docs` lives inside the mount `sftp://me@host/`.
+#[must_use]
+pub fn covers(mount_root: &str, address: &str) -> bool {
+    let (root, wanted) = (key(mount_root), key(address));
+    wanted == root
+        || wanted
+            .strip_prefix(&root)
+            .is_some_and(|rest| rest.starts_with('/'))
+}
+
+/// `smb://nas/Family Photos` becomes "Family Photos on nas"; an SFTP login with no path, like GVfs
+/// names it, "alice on host".
 #[must_use]
 pub fn display_name(uri: &str) -> String {
-    let Ok((_, _, host, path)) = split(uri) else {
+    let Ok((scheme, userinfo, host, path)) = split(uri) else {
         return uri.to_string();
     };
     match path.rsplit_once('/') {
         Some((_, last)) if !last.is_empty() => format!("{} on {host}", last.replace("%20", " ")),
-        _ => host,
+        _ => match (scheme.as_str(), userinfo) {
+            ("sftp", Some(user)) => format!("{user} on {host}"),
+            _ => host,
+        },
     }
 }
 
@@ -227,6 +254,9 @@ mod tests {
             ("smb://alice@nas/media", "smb://alice@nas/media"),
             ("smb://nas:4455/media", "smb://nas:4455/media"),
             ("smb://nas/Family Photos", "smb://nas/Family%20Photos"),
+            ("sftp://alice@nas/home/alice", "sftp://alice@nas/home/alice"),
+            ("  SFTP://Alice@NAS:2222/  ", "sftp://Alice@nas:2222"),
+            ("sftp://nas", "sftp://nas"),
         ] {
             assert_eq!(normalize(input).as_deref(), Ok(expected), "{input:?}");
         }
@@ -244,6 +274,10 @@ mod tests {
             "smb:///x",
             "smb://:445/x",
             "file:///tmp",
+            "sftp://",
+            "sftp:///home",
+            "sftp://@nas/x",
+            "ssh://nas",
         ] {
             assert_eq!(normalize(input), Err(AddressError::Invalid), "{input:?}");
         }
@@ -259,6 +293,10 @@ mod tests {
             normalize("nfs://a:b@h/x"),
             Err(AddressError::PasswordInAddress)
         );
+        assert_eq!(
+            normalize("sftp://alice:hunter2@nas/"),
+            Err(AddressError::PasswordInAddress)
+        );
     }
 
     #[test]
@@ -268,6 +306,28 @@ mod tests {
         assert_eq!(key("SMB://NAS/media"), saved);
         assert_ne!(key("smb://nas/other"), saved);
         assert_ne!(key("nfs://nas/media"), saved);
+    }
+
+    #[test]
+    fn sftp_users_are_different_logins() {
+        assert_ne!(key("sftp://alice@nas/"), key("sftp://bob@nas/"));
+        assert_ne!(key("sftp://alice@nas/"), key("sftp://nas/"));
+        assert_eq!(key("sftp://alice@NAS/"), key("sftp://alice@nas"));
+    }
+
+    #[test]
+    fn a_mount_covers_addresses_inside_it() {
+        // SFTP mounts the whole host, SMB a share, NFS an export.
+        assert!(covers("sftp://me@host/", "sftp://me@host/home/me/docs"));
+        assert!(covers("sftp://me@host/", "sftp://me@host"));
+        assert!(covers("smb://nas/media/", "smb://nas/media/photos/2024"));
+        assert!(covers("smb://u@nas/media/", "smb://nas/media"));
+        assert!(covers("nfs://nas/export", "nfs://nas/export/data"));
+        // Siblings and prefixes that are not path boundaries do not count.
+        assert!(!covers("smb://nas/media", "smb://nas/media2"));
+        assert!(!covers("smb://nas/media/photos", "smb://nas/media"));
+        assert!(!covers("smb://nas/media", "nfs://nas/media"));
+        assert!(!covers("sftp://alice@host/", "sftp://bob@host/home"));
     }
 
     #[test]
@@ -282,6 +342,12 @@ mod tests {
             "data on 10.0.0.5"
         );
         assert_eq!(display_name("smb://nas"), "nas");
+        assert_eq!(display_name("sftp://alice@nas/"), "alice on nas");
+        assert_eq!(
+            display_name("sftp://alice@nas/home/alice/docs"),
+            "docs on nas"
+        );
+        assert_eq!(display_name("sftp://nas"), "nas");
     }
 
     #[test]
