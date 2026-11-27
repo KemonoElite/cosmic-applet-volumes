@@ -2,7 +2,7 @@
 
 A volumes applet for the [COSMIC](https://github.com/pop-os/cosmic-epoch) desktop panel. It lists your USB sticks, SD cards, discs, external disks, Android phones, and Samba, NFS and SFTP shares, and lets you open, mount and safely remove them from the panel. It works like the macOS `/Volumes` folder, where every disk shows up in one place.
 
-<!-- Add a screenshot here: ![Volumes applet popup](screenshots/volumes-applet.png) -->
+<img src="screenshots/volumes-applet.png" alt="Volumes applet listing a USB drive and two saved network shares" width="407">
 
 > **No maintainer, no support, no warranty.** This project is not maintained. Nobody takes bug reports and nobody will fix bugs. It is provided as is and you use it entirely at your own risk. It mounts, unmounts and powers off storage devices, so don't rely on it where losing data would matter. See the [license](LICENSE) for the full disclaimer.
 
@@ -31,6 +31,8 @@ If mounting fails, the popup reminds you of both. "Photo transfer" (PTP) mode sh
 ## Network shares
 
 Click **Connect to server…** at the bottom of the popup and enter an address:
+
+<img src="screenshots/volumes-connect-to-server.png" alt="Connect to server form with the Samba, NFS and SFTP address formats" width="406">
 
 | Protocol | Example |
 |---|---|
@@ -96,7 +98,7 @@ If you prefer, apply `overlays.default` and add `pkgs.cosmic-applet-volumes` to 
 
 ### From source
 
-Requires Rust (edition 2024; see `rust-toolchain.toml`), [just](https://github.com/casey/just), and the `pkg-config`, `libxkbcommon-dev`, `libwayland-dev` and `libglib2.0-dev` system dependencies. Unlike the original applet, it doesn't need `libudev-dev`.
+Requires Rust (edition 2024; see `rust-toolchain.toml`), [just](https://github.com/casey/just), and the `pkg-config`, `libxkbcommon-dev`, `libwayland-dev` and `libglib2.0-dev` system dependencies.
 
 - Install: `just build-release && sudo just install`
 - Uninstall: `sudo just uninstall`
@@ -144,10 +146,6 @@ GVfs's SMB backend reports several different problems this way, including a wron
 
 Polkit decides what you are allowed to do, and the applet shows its answer unchanged. Make sure a polkit agent is running. On some systems, internal disks need administrator rights.
 
-### Volumes disappeared from my panel after updating
-
-The application ID is now `io.github.KemonoElite.Volumes`. It differs from the original `cosmic-ext-applet-drives` and from early builds of this applet, which used `local.cosmicext.Volumes`, so your panel doesn't pick it up automatically. Add **Volumes** again in COSMIC Settings. This also means it can be installed alongside the original applet.
-
 ## Development
 
 ```sh
@@ -172,10 +170,6 @@ The crate is written so it can be a member of the [cosmic-applets](https://githu
 1. Root `Cargo.toml`: add `"cosmic-applet-volumes"` to `members`.
 2. `cosmic-applets/Cargo.toml`: add `cosmic-applet-volumes = { path = "../cosmic-applet-volumes" }`.
 3. `cosmic-applets/src/main.rs`: add `"cosmic-applet-volumes" => cosmic_applet_volumes::run(),`.
-
-### Forking
-
-If you publish your own fork, change `APP_ID` in `src/app.rs` and `appid` in the `justfile`. Then rename the desktop entry and icons in `data/` to match.
 
 ## Packaging
 
