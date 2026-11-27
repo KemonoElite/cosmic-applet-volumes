@@ -159,18 +159,6 @@ nix flake check      # the same tests, under Nix
 
 The end-to-end test (`tests/e2e.rs`) starts a private `dbus-daemon` with a fake UDisks2 service and drives the real mount, unmount and power-off calls against it. It needs no root and no real disks, and it is skipped if `dbus-daemon` isn't installed.
 
-**What's been tested:** Samba, NFS and SFTP were tested by hand against real servers through real GVfs.
-
-**What hasn't been tested:** real phones, kernel `cifs`/`nfs` mounts, and `fstab` network entries. For those, only the detection logic has unit tests.
-
-### Building it inside cosmic-applets
-
-The crate is written so it can be a member of the [cosmic-applets](https://github.com/pop-os/cosmic-applets) workspace, and it adds no new crates to that project's `Cargo.lock`:
-
-1. Root `Cargo.toml`: add `"cosmic-applet-volumes"` to `members`.
-2. `cosmic-applets/Cargo.toml`: add `cosmic-applet-volumes = { path = "../cosmic-applet-volumes" }`.
-3. `cosmic-applets/src/main.rs`: add `"cosmic-applet-volumes" => cosmic_applet_volumes::run(),`.
-
 ## Packaging
 
 Use `rootdir` to stage the install and `prefix` to set the runtime path:
