@@ -1,278 +1,200 @@
 # Volumes
 
-A panel applet for the [COSMIC](https://github.com/pop-os/cosmic-epoch) desktop that lists your
-volumes (USB sticks, SD cards, discs, external disks, Android phones, Samba, NFS and SFTP shares) and
-lets you open, mount and safely remove them. Like macOS, where every disk shows up under `/Volumes`.
+A volumes applet for the [COSMIC](https://github.com/pop-os/cosmic-epoch) desktop panel. It lists your USB sticks, SD cards, discs, external disks, Android phones, and Samba, NFS and SFTP shares, and lets you open, mount and safely remove them from the panel. It works like the macOS `/Volumes` folder, where every disk shows up in one place.
 
-> **No maintainer, no support, no warranty.** This project is not maintained. There is nobody to
-> report bugs to and nobody who will fix them. It is provided as is and you use it entirely at your
-> own risk. It mounts, unmounts and powers off storage devices; do not rely on it for anything where
-> losing data would matter. See the license for the full disclaimer.
+<!-- Add a screenshot here: ![Volumes applet popup](screenshots/volumes-applet.png) -->
 
-It started as a rewrite of
-[cosmic-ext-applet-drives](https://github.com/cosmic-utils/cosmic-ext-applet-drives), restructured
-the way [cosmic-applets](https://github.com/pop-os/cosmic-applets) is built: a Cargo workspace with
-the same dependency pins, an applet crate that exposes `run()` plus a thin `main.rs`, `i18n.toml` +
-Fluent files, a `data/` directory with the desktop entry and icon, and a `justfile` with the same
-recipes.
+> **No maintainer, no support, no warranty.** This project is not maintained. Nobody takes bug reports and nobody will fix bugs. It is provided as is and you use it entirely at your own risk. It mounts, unmounts and powers off storage devices, so don't rely on it where losing data would matter. See the [license](LICENSE) for the full disclaimer.
 
-## What it does
+## Features
 
-- Lists removable drives (USB sticks, SD cards, optical discs, external disks) and any internal
-  volume you mounted under `/run/media` or `/media`, **mounted or not**.
-- Click a mounted drive to open it in your default file manager (via `xdg-open`, with a Wayland
-  activation token so the window gets focus). Click an unmounted drive to mount and open it.
-- The eject button unmounts the drive and, if it is removable and nothing else on it is still
-  mounted, powers it off (or ejects the disc), i.e. "safe to remove".
-- **Android phones** (and other MTP devices) are listed too, with a phone icon, and mounted and
-  unmounted the same way. See "Phones" below for what the phone has to do.
-- **Network shares** (Samba/SMB, NFS and SFTP) are listed too: ones that are already mounted, however they
-  got mounted, plus ones you add with "Connect to server…". See "Network shares" below.
-- The list updates live when drives are plugged in, unplugged, mounted or unmounted.
-- Failures (device busy, permission denied, ...) are shown in the popup with the daemon's own
-  message instead of being swallowed.
-
-## What changed from the original
-
-The original was already Rust and already used libcosmic. The rewrite is about how it gets its data
-and how it behaves:
-
-| | Original | This version |
-|---|---|---|
-| Data source | Reads `/proc/mounts` and enumerates udev inside `view()`, i.e. on every redraw, on the UI thread; `unwrap()`s on failure | Talks to UDisks2 over D-Bus from a subscription; the UI only renders state |
-| Updates | Only when the view happens to be redrawn | Pushed: reacts to UDisks2 signals (debounced), reconnects if the service restarts |
-| Unmount | Runs `umount` synchronously inside `update()` (freezes the UI), ignores the exit status, relies on the user already having permission | UDisks2 `Unmount`/`Eject`/`PowerOff` as async tasks; polkit decides, errors are reported |
-| Mount points | Only the `\040` (space) escape of `/proc/mounts` is decoded | Raw bytes from UDisks2, so any path round-trips |
-| Open | Hardcoded `cosmic-files` | Default handler via `xdg-open`, with activation token |
-| Empty state | A button that ran `cosmic-files ""` | Plain label |
-| Dependencies | `drives`, `lfs-core`, `open`, `notify-rust` declared (unused or dead code), plus `procfs`, `udev` (needs libudev) | Only what is used; no libudev |
-| Phones and network shares | Not listed | MTP devices and SMB/NFS shares via GVfs/GIO (on a dedicated GLib thread), mounted and unmounted from the popup, with a password prompt |
-| Config | Template leftover (`demo: String`) | None needed, so none |
-| `.desktop` | `MimeType=inode/directory` on an applet | Removed |
-
-## Building
-
-Needs Rust (see `rust-toolchain.toml`; any recent stable that supports edition 2024 works) and the
-usual libcosmic build dependencies (`libxkbcommon-dev`, `libwayland-dev`, `libfontconfig-dev`,
-`libfreetype-dev`, ...) plus the GLib development files (`libglib2.0-dev`, `glib` on Nix) for the
-phone support. Unlike the original it does **not** need `libudev-dev`.
-
-```sh
-just build-release          # cargo build --release
-sudo just install           # binary, desktop entry, icon  (PREFIX: `just prefix=/usr/local install`)
-just uninstall
-```
-
-Then add "Volumes" to your panel in COSMIC Settings. `just run` starts it outside the panel (needs
-a Wayland session).
-
-At run time it needs the UDisks2 service (`udisks2`, present on practically every desktop distro)
-and a running polkit authentication agent for actions that need authorisation. Phones additionally
-and network shares need **GVfs with its backends** (`gvfs-backends`: MTP through libmtp, SMB through
-libsmbclient, NFS through libnfs, SFTP through the `ssh` client, which must be installed; nixpkgs'
-gvfs bundles it), the same thing COSMIC Files and GNOME Files use. Without it the
-applet still works; phones and shares just are not listed.
+- **Drives**: removable drives (USB sticks, SD cards, optical discs, external disks) and any internal volume mounted under `/run/media` or `/media`, whether mounted or not
+  - Click a mounted drive to open it in your default file manager. Click an unmounted drive to mount it and open it.
+  - **Safe removal**: the eject button unmounts the drive. If nothing else on that drive is still mounted, it also powers the drive off or ejects the disc.
+- **Android phones** and other MTP devices, listed with a phone icon and mounted the same way as drives
+- **Network shares** (Samba/SMB, NFS, SFTP): shares that are already mounted, however they were mounted, plus the ones you add with **Connect to server…**
+  - A login form for servers that ask for one, with an anonymous option where the server allows it
+  - The SSH host-key question is shown in full, fingerprint included, so you make the trust decision yourself
+- **Live updates**: the list changes as devices are plugged in, unplugged, mounted or unmounted
+- **Clear errors**: failures such as "device busy" or "permission denied" appear in the popup with the system's own message
+- **Native backends**: disks go through [UDisks2](https://github.com/storaged-project/udisks) over D-Bus, and phones and shares go through [GVfs](https://wiki.gnome.org/Projects/gvfs). Those are the same services COSMIC Files and GNOME Files use.
 
 ## Phones
 
-A phone does not present itself as a disk. It speaks MTP, which UDisks2 knows nothing about, so the
-applet asks GVfs through GIO for those separately. Two things have to be true on the phone side, and
-neither can be detected or fixed from here:
+A phone isn't a disk. It uses MTP, so two things have to be true on the phone itself, and the applet can't check or fix either of them:
 
-- **The USB mode must be "File transfer"** (MTP). Android defaults to "Charging only" every time you
-  plug in, and in that mode the phone offers no file interface at all, so nothing can appear in the
-  list. Pull down the notification shade after connecting and change the USB mode. The applet also
-  accepts GVfs's `gphoto2` devices ("Photo transfer" / PTP mode), which should show up the same way
-  but only expose photos; that mode is untested.
-- **The phone must be unlocked** when you mount it. If mounting fails, the popup shows the reason
-  with a reminder of the two points above.
+1. **The USB mode is set to "File transfer".** Android switches back to "Charging only" every time you plug in, and in that mode it offers no files at all. After you connect, pull down the notification shade and change the USB mode.
+2. **The phone is unlocked** when you mount it.
 
-Clicking a phone mounts it and opens it in your file manager (through GVfs's FUSE mount under
-`/run/user/<uid>/gvfs/` when available, otherwise via `gio open`); the eject button unmounts it. The
-phone stays listed and can be mounted again. iPhones (GVfs's `afc` backend) are not included.
+If mounting fails, the popup reminds you of both. "Photo transfer" (PTP) mode should also work, but only shows photos, and it hasn't been tested. iPhones aren't supported.
 
 ## Network shares
 
-Shares are handled through GVfs/GIO, like phones, and appear in the same list with a "remote folder"
-icon. Three sources feed that list:
+Click **Connect to server…** at the bottom of the popup and enter an address:
 
-- **Shares you add.** "Connect to server…" at the bottom of the popup takes an address such as
-  `smb://nas/media`, `nfs://nas/export` or `sftp://me@nas/home/me/docs`. The three
-  formats are listed under the field; tapping one starts the address with that scheme. Once it has mounted successfully the address is saved to
-  `~/.config/cosmic-applet-volumes/shares` (one address per line, never a password) so the share
-  stays in the list after you unmount it. GVfs forgets unmounted shares, which is why the applet keeps
-  its own list. While a saved share is unmounted, the button at the end of its row removes it from
-  the list.
-- **Shares mounted some other way**: in the file manager, with `mount`, or from `/etc/fstab`. They
-  show up while mounted and can be unmounted here. Kernel `cifs`/`nfs` mounts are recognised by
-  reading `/proc/self/mountinfo`; `fstab` entries with the `user` or `users` option are listed as
-  mountable even when unmounted. (This part is written and unit-tested but could not be tried against
-  a real kernel mount; see "Tests".)
-- **Passwords.** Samba usually wants a login, and GVfs asks for it even for guest shares, so the
-  popup shows a small form (user name, domain, password, "connect anonymously" when the server allows
-  it). The applet never stores the password; it tells GVfs to remember it for the session at most.
-  An address that contains a password (`smb://user:secret@host/...`) is refused so it cannot end up
-  in the saved list.
+| Protocol | Example |
+|---|---|
+| Windows / Samba | `smb://nas/media` |
+| NFS | `nfs://nas/export` |
+| SSH (SFTP) | `sftp://me@nas/home/me/docs` |
 
-NFS needs no login for the usual `AUTH_SYS` exports, so nothing is asked.
+Tap one of the formats under the field to start an address with that scheme. Once a share mounts, its address is saved so it stays in the list after you unmount it. While a saved share is unmounted, the button at the end of its row removes it from the list.
 
-**SFTP** works through GVfs's SFTP backend, which drives the `ssh` client. The first time you connect
-to a server GVfs asks whether to trust its identity, and the popup shows that question in full,
-including the server's fingerprint, with GVfs's own choices ("Log In Anyway" / "Cancel Login").
-Check the fingerprint if it matters; that question is a security decision and the applet makes no
-choice for you. (GVfs does not ask for servers on the same machine.) Then comes the login: a
-password, plus the user name if the address has none. Key passphrases from your `ssh` setup go
-through the same password form, and an `ssh-agent` needs no prompt at all. Two details differ
-from the other protocols:
+- **Passwords are never stored.** At most, GVfs remembers them until you log out. Addresses that contain a password (`smb://user:secret@host/…`) are refused, so a password can't end up in the saved list.
+- **NFS** exports normally need no login.
+- **SFTP** uses your `ssh` client, so keys in `ssh-agent` work without a prompt, and key passphrases go through the same password form. GVfs mounts the whole host, but the applet still opens the folder you entered. `sftp://alice@nas` and `sftp://bob@nas` are separate entries.
+- Shares mounted elsewhere (from the file manager, with `mount`, or from `/etc/fstab`) show up while they are mounted and can be unmounted here. `fstab` entries with the `user` or `users` option are listed even while unmounted.
 
-- GVfs always mounts the **whole host** (`sftp://me@nas/`), even when the address has a folder in it.
-  The applet still lists the address you saved as mounted, and opens that folder, not the host root.
-  The same is true for an address inside an SMB share or NFS export.
-- The user name is part of the login: `sftp://alice@nas` and `sftp://bob@nas` are different entries
-  and mounted independently.
+WebDAV, FTP and browsing the network for servers aren't supported.
 
-If a share cannot be mounted the popup shows GVfs's message plus a reminder to check the address,
-login and share name. GVfs's SMB backend is terse: a wrong host name and a wrong password can both come
-back as "Failed to mount Windows share: Invalid argument".
+## Localization
 
-Not included: other protocols GVfs supports (WebDAV, FTP), and browsing the network for servers.
+English is complete. Czech, Polish and Swedish translate only the empty-list message and fall back to English for everything else, so translation updates are welcome.
 
-## Nix
+To add or finish a language, copy `cosmic-applet-volumes/i18n/en/cosmic_applet_volumes.ftl` into a locale directory under `cosmic-applet-volumes/i18n/`. Translate the text to the right of each `=` and leave the keys unchanged.
 
-A `flake.nix` is included.
+Error messages from UDisks2, GVfs and the servers themselves keep their own wording and language.
+
+## Requirements
+
+Volumes talks to system services rather than doing the work itself:
+
+- **UDisks2** for drives. Almost every desktop distribution has it.
+- **A polkit authentication agent** for actions that need permission. COSMIC provides one.
+- **GVfs with its backends** for phones and network shares, plus the `ssh` client for SFTP. Without GVfs the applet still handles drives, and phones and shares just don't appear.
 
 ```sh
-nix build            # ./result/bin/cosmic-applet-volumes
-nix develop          # cargo, clippy, rustfmt, rust-analyzer, just, dbus-daemon
-nix flake check      # unit tests + the end-to-end test
+# Debian/Ubuntu/Pop!_OS
+sudo apt install udisks2 gvfs-backends gvfs-fuse openssh-client
+
+# Fedora
+sudo dnf install udisks2 gvfs-mtp gvfs-smb gvfs-nfs gvfs-fuse openssh-clients
+
+# Arch
+sudo pacman -S udisks2 gvfs-mtp gvfs-smb gvfs-nfs openssh
 ```
 
-On NixOS, use the module. It installs the applet and makes sure UDisks2 (disks) and GVfs (phones;
-it brings the libmtp udev rules, FUSE and the GIO modules) are enabled. `services.desktopManager.cosmic`
-already enables both as a side effect of enabling gvfs, so this only makes the dependency explicit:
+On NixOS, the module below turns on everything it needs.
+
+## Installation
+
+### NixOS (flake)
+
+Add the flake and enable the module. It installs the applet and enables UDisks2 and GVfs:
 
 ```nix
 {
-  inputs.volumes.url = "github:KemonoElite/cosmic-applet-volumes"; # or a git+file:// / path: URL
-  # ...
-  # in your configuration:
+  inputs.volumes.url = "github:KemonoElite/cosmic-applet-volumes";
+
+  # in your NixOS configuration:
   imports = [ inputs.volumes.nixosModules.default ];
   programs.cosmic-applet-volumes.enable = true;
 }
 ```
 
-Or just add `pkgs.cosmic-applet-volumes` after applying `overlays.default`, or use
-`packages.<system>.default` directly. Then add "Volumes" to the panel in COSMIC Settings.
+If you prefer, apply `overlays.default` and add `pkgs.cosmic-applet-volumes` to your packages, or use `packages.<system>.default` directly. No `flake.lock` is included, so the first `nix build` or `nix flake lock` creates one.
 
-Notes:
+### From source
 
-- The package is built like nixpkgs' `cosmic-applets` (`libcosmicAppHook`, installed through the
-  `justfile`) with nixpkgs' Rust; `rust-toolchain.toml` is ignored there.
-- The Cargo git dependencies are fetched at their locked revisions (`allowBuiltinFetchGit`), so
-  there is no `cargoHash` to keep up to date. That is fine for your own flake but would not be
-  accepted into nixpkgs itself.
-- No `flake.lock` is included. Run `nix flake lock` (or just `nix build`) to create and pin one.
-  Inside a git repository, `git add` the files first; flakes only see tracked files.
-- Tests are in `checks`, not in the package build, so `nix build` does not depend on them.
+Requires Rust (edition 2024; see `rust-toolchain.toml`), [just](https://github.com/casey/just), and the `pkg-config`, `libxkbcommon-dev`, `libwayland-dev` and `libglib2.0-dev` system dependencies. Unlike the original applet, it doesn't need `libudev-dev`.
 
-## Tests
+- Install: `just build-release && sudo just install`
+- Uninstall: `sudo just uninstall`
+
+To install somewhere other than `/usr`, use `sudo just prefix=/usr/local install`.
+
+## Usage
+
+1. Open **COSMIC Settings → Desktop → Panel → Configure panel applets**.
+2. Find **Volumes** and add it to your panel.
+3. Click the panel icon to open the list:
+   - Click a drive, phone or share to open it. It's mounted first if it isn't already.
+   - Click the eject button to unmount it. Removable drives are also powered off.
+   - Click **Connect to server…** to add a network share.
+
+## Configuration
+
+There are no settings. The only file the applet writes is the list of saved shares, which holds one address per line and never a password:
+
+```
+~/.config/cosmic-applet-volumes/shares
+```
+
+You can edit it by hand. Lines that aren't valid addresses are dropped.
+
+## Troubleshooting
+
+### My phone doesn't appear
+
+Check that the phone is unlocked and that its USB mode is set to **File transfer**, as described in [Phones](#phones). Then check that GVfs's MTP backend is installed: `gvfs-backends` on Debian/Ubuntu, `gvfs-mtp` on Fedora and Arch.
+
+### Phones and shares never appear at all
+
+GVfs isn't installed or isn't running. Install the packages listed under [Requirements](#requirements), then log out and back in.
+
+### "Drive service unavailable"
+
+The applet can't reach UDisks2. Run `systemctl status udisks2` to check whether the service is running. The applet reconnects on its own once the service comes back.
+
+### A Samba share fails with "Invalid argument"
+
+GVfs's SMB backend reports several different problems this way, including a wrong host name, a wrong password and a share that doesn't exist. Check all three.
+
+### Mounting or ejecting asks for a password, or is refused
+
+Polkit decides what you are allowed to do, and the applet shows its answer unchanged. Make sure a polkit agent is running. On some systems, internal disks need administrator rights.
+
+### Volumes disappeared from my panel after updating
+
+The application ID is now `io.github.KemonoElite.Volumes`. It differs from the original `cosmic-ext-applet-drives` and from early builds of this applet, which used `local.cosmicext.Volumes`, so your panel doesn't pick it up automatically. Add **Volumes** again in COSMIC Settings. This also means it can be installed alongside the original applet.
+
+## Development
 
 ```sh
-just test        # unit tests + end-to-end test
-just check       # clippy, pedantic
+just run             # run outside the panel (needs a Wayland session)
+just test            # unit tests + end-to-end test
+just check           # clippy, pedantic
+
+nix develop          # dev shell: cargo, clippy, rustfmt, rust-analyzer, just, dbus-daemon
+nix flake check      # the same tests, under Nix
 ```
 
-- Unit tests (`src/udisks.rs`) cover the filtering rules, labels, drive kinds, LUKS handling,
-  the safe-removal decision, mount-point decoding and size formatting.
-- `src/gvfs.rs` and `src/shares.rs` have unit tests: scheme rules, the path-or-URI choice, what
-  happens when the GIO thread is gone, address parsing and normalisation (including refusing
-  passwords), recognising network mounts in mountinfo and fstab device columns, and the saved-shares
-  file (round trip, junk lines dropped).
-- `tests/e2e.rs` starts a private `dbus-daemon` as a stand-in system bus and an in-process fake
-  UDisks2 service, then drives the real watcher and the real mount/unmount/power-off calls
-  against it. It needs the `dbus-daemon` binary and is skipped without it. No root, no real disks.
+The end-to-end test (`tests/e2e.rs`) starts a private `dbus-daemon` with a fake UDisks2 service and drives the real mount, unmount and power-off calls against it. It needs no root and no real disks, and it is skipped if `dbus-daemon` isn't installed.
 
-The phone path has **not** been tested with a real phone. The GIO side was exercised during
-development in two ways, neither of which is part of this repository because they need root, system
-services or edit system files:
+**What's been tested:** Samba, NFS and SFTP were tested by hand against real servers through real GVfs.
 
-- against GIO's built-in volume monitor, using a loop-mounted image listed in `/etc/fstab`
-  (listing, mounting, unmounting, and changes made from outside the applet arriving as signals);
-- against a **real Samba server, a real NFS server (nfs-ganesha) and a real OpenSSH server through
-  real GVfs** on a private session bus: saved shares listed while unmounted, the password prompt
-  (cancel, wrong password then right password, guest), file contents read back through the mounted
-  path, addresses that point inside a share, unmount, an unreachable server, an NFS path that is not
-  exported, and for SFTP the host-key question (cancelled, then trusted), a password-only prompt, and
-  two users on one host staying separate. The SSH server ran in its own network namespace because
-  GVfs does not ask about host keys for a server on the same machine.
-
-Not tested: kernel `cifs`/`nfs` mounts and `fstab` network entries (the test machine's kernel had
-neither filesystem; only the detection logic is unit-tested), and any real phone.
-
-## Layout
-
-```
-Cargo.toml                       workspace, dependency pins as in cosmic-applets
-flake.nix                        Nix package, overlay, NixOS module, dev shell, checks
-cosmic-applet-volumes/
-  src/main.rs                    thin binary: tracing + run()
-  src/lib.rs                     run() (what a multicall binary like cosmic-applets calls)
-  src/app.rs                     cosmic::Application: state, update, popup view
-  src/gvfs.rs                    phones and network shares: GIO/GVfs on its own thread, mount/unmount, password prompt
-  src/shares.rs                  share addresses, the saved-shares file, spotting network mounts (no GIO)
-  src/udisks.rs                  UDisks2 types, parsing, filtering, mount/unmount/eject calls
-  src/watch.rs                   snapshot + signal-driven refresh, reconnect on failure
-  src/localize.rs, i18n.toml     Fluent localisation
-  data/                          desktop entry, icons (colour for Settings, symbolic)
-  tests/e2e.rs                   end-to-end test against a fake UDisks2
-```
+**What hasn't been tested:** real phones, kernel `cifs`/`nfs` mounts, and `fstab` network entries. For those, only the detection logic has unit tests.
 
 ### Building it inside cosmic-applets
 
-The crate is written to be a workspace member there. Three edits:
+The crate is written so it can be a member of the [cosmic-applets](https://github.com/pop-os/cosmic-applets) workspace, and it adds no new crates to that project's `Cargo.lock`:
 
-1. root `Cargo.toml`: add `"cosmic-applet-volumes"` to `members`
-2. `cosmic-applets/Cargo.toml`: `cosmic-applet-volumes = { path = "../cosmic-applet-volumes" }`
-3. `cosmic-applets/src/main.rs`: `"cosmic-applet-volumes" => cosmic_applet_volumes::run(),`
+1. Root `Cargo.toml`: add `"cosmic-applet-volumes"` to `members`.
+2. `cosmic-applets/Cargo.toml`: add `cosmic-applet-volumes = { path = "../cosmic-applet-volumes" }`.
+3. `cosmic-applets/src/main.rs`: add `"cosmic-applet-volumes" => cosmic_applet_volumes::run(),`.
 
-and, to install it with the others, a symlink/desktop entry line in that repo's `justfile`
-(and an xdgen entry in `cosmic-applets/build.rs` plus strings in `i18n/*/desktop_entries.ftl` if
-you want the desktop entry generated and translated like theirs). It adds no new external crates
-to their `Cargo.lock`.
+### Forking
 
-## Not covered
+If you publish your own fork, change `APP_ID` in `src/app.rs` and `appid` in the `justfile`. Then rename the desktop entry and icons in `data/` to match.
 
-- **Other network protocols** (WebDAV, FTP), **browsing the network for servers**, and
-  **iPhones**: not included.
-- **Unlocking encrypted (LUKS) volumes**: an already unlocked volume is shown and removable;
-  locked ones are not listed.
-- **Flatpak**: the original shipped a manifest that shelled out via `flatpak-spawn --host`. That is
-  gone. A sandboxed build would need `--system-talk-name=org.freedesktop.UDisks2`.
-- **AppStream metainfo** is not included: it needs a named developer and contact, and this
-  project deliberately has neither.
-- **Translations**: Czech, Polish and Swedish carry the original's one string. The new strings
-  (`mount`, `drive-service-unavailable`, `phone-mount-hint`) exist only in English and fall back to
-  it.
+## Packaging
 
-## Identity
+Use `rootdir` to stage the install and `prefix` to set the runtime path:
 
-| | |
-|---|---|
-| Display name | Volumes |
-| Application ID | `io.github.KemonoElite.Volumes` |
-| Crate / binary | `cosmic-applet-volumes` |
+```sh
+just build-release
+just rootdir="$pkgdir" prefix=/usr install
+```
 
-The application ID follows the `io.github.<user>.<Name>` convention for projects hosted on GitHub.
-It is **not** the original applet's ID, so the two can be installed side by side, and a panel
-layout that referenced the old applet (or an earlier build of this one, which used
-`local.cosmicext.Volumes`) will not pick this one up automatically: add "Volumes" in COSMIC
-Settings. If you fork this under a domain or account of your own, change
-`APP_ID` in `src/app.rs` and the `appid` variable in the `justfile`, and rename the desktop entry and
-icons in `data/` to match.
+A Flatpak build would need `--system-talk-name=org.freedesktop.UDisks2` and access to the GVfs session services. No manifest is included.
 
-## License and credit
+## License
 
-GPL-3.0-only (see `LICENSE`), which includes its own disclaimer of warranty. The license and the
-credit below stay because this work derives from GPL-licensed projects, not because anyone
-maintains it: the original applet is cosmic-utils/cosmic-ext-applet-drives, and the structure and
-several files follow pop-os/cosmic-applets.
+[GPL-3.0-only](LICENSE)
+
+## Acknowledgments
+
+- [cosmic-ext-applet-drives](https://github.com/cosmic-utils/cosmic-ext-applet-drives), the applet this started as a rewrite of
+- [cosmic-applets](https://github.com/pop-os/cosmic-applets), whose structure and several files this follows
+- [System76](https://system76.com/) / [libcosmic](https://github.com/pop-os/libcosmic), the COSMIC desktop and UI toolkit
+- [UDisks2](https://github.com/storaged-project/udisks) and [GVfs](https://wiki.gnome.org/Projects/gvfs), which do the actual mounting
