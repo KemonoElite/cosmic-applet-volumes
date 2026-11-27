@@ -14,7 +14,7 @@
       ];
       forAllSystems = f: lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
 
-      cargoToml = (fromTOML (builtins.readFile ./cosmic-ext-applet-volumes/Cargo.toml)).package;
+      cargoToml = (fromTOML (builtins.readFile ./cosmic-applet-volumes/Cargo.toml)).package;
 
       # Packaged the way nixpkgs packages cosmic-applets: libcosmicAppHook takes care of the
       # libraries libcosmic/iced load at run time (wayland, xkbcommon, ...) and of the icon and
@@ -43,7 +43,7 @@
                 ./Cargo.lock
                 ./clippy.toml
                 ./justfile
-                ./cosmic-ext-applet-volumes
+                ./cosmic-applet-volumes
               ];
             };
 
@@ -93,14 +93,14 @@
     in
     {
       packages = forAllSystems (pkgs: rec {
-        cosmic-ext-applet-volumes = package pkgs;
-        default = cosmic-ext-applet-volumes;
+        cosmic-applet-volumes = package pkgs;
+        default = cosmic-applet-volumes;
       });
 
-      # Adds `pkgs.cosmic-ext-applet-volumes`, e.g. for
-      #   environment.systemPackages = [ pkgs.cosmic-ext-applet-volumes ];
+      # Adds `pkgs.cosmic-applet-volumes`, e.g. for
+      #   environment.systemPackages = [ pkgs.cosmic-applet-volumes ];
       overlays.default = final: _prev: {
-        cosmic-ext-applet-volumes = package final;
+        cosmic-applet-volumes = package final;
       };
 
       # NixOS module: installs the applet and turns on the two services it relies on: UDisks2
@@ -109,14 +109,14 @@
       # module brings the libmtp udev rules, FUSE and the GIO modules). services.desktopManager.cosmic already enables both as a side effect of
       # enabling gvfs; this makes the dependency explicit.
       #   imports = [ inputs.volumes.nixosModules.default ];
-      #   programs.cosmic-ext-applet-volumes.enable = true;
+      #   programs.cosmic-applet-volumes.enable = true;
       nixosModules.default =
         { config, lib, pkgs, ... }:
         {
-          options.programs.cosmic-ext-applet-volumes.enable =
+          options.programs.cosmic-applet-volumes.enable =
             lib.mkEnableOption "the Volumes COSMIC panel applet, and the UDisks2 and GVfs services it talks to (disks; phones and network shares)";
 
-          config = lib.mkIf config.programs.cosmic-ext-applet-volumes.enable {
+          config = lib.mkIf config.programs.cosmic-applet-volumes.enable {
             environment.systemPackages = [ (package pkgs) ];
             services.udisks2.enable = lib.mkDefault true;
             services.gvfs.enable = lib.mkDefault true;

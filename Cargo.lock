@@ -957,7 +957,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "cosmic-ext-applet-volumes"
+name = "cosmic-applet-volumes"
 version = "0.2.0"
 dependencies = [
  "cosmic-launch",

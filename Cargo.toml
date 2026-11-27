@@ -1,5 +1,5 @@
 [workspace]
-members = ["cosmic-ext-applet-volumes"]
+members = ["cosmic-applet-volumes"]
 resolver = "3"
 
 # Pinned the same way as pop-os/cosmic-applets so both build against the same libcosmic.

@@ -1,5 +1,5 @@
-name := 'cosmic-ext-applet-volumes'
-appid := 'local.cosmicext.Volumes'
+name := 'cosmic-applet-volumes'
+appid := 'io.github.KemonoElite.Volumes'
 
 rootdir := ''
 prefix := '/usr'
@@ -60,7 +60,7 @@ install: _install_icons
 
 # Uninstalls installed files
 uninstall:
-    rm -f {{ bindir }}/{{ name }} {{ sharedir }}/applications/{{ appid }}.desktop {{ iconsdir }}/scalable/apps/{{ appid }}-symbolic.svg
+    rm -f {{ bindir }}/{{ name }} {{ sharedir }}/applications/{{ appid }}.desktop {{ iconsdir }}/scalable/apps/{{ appid }}.svg {{ iconsdir }}/scalable/apps/{{ appid }}-symbolic.svg
 
 # Vendor Cargo dependencies locally
 vendor:

@@ -99,7 +99,7 @@ icon. Three sources feed that list:
 - **Shares you add.** "Connect to server…" at the bottom of the popup takes an address such as
   `smb://nas/media`, `nfs://nas/export` or `sftp://me@nas/home/me/docs`. The three
   formats are listed under the field; tapping one starts the address with that scheme. Once it has mounted successfully the address is saved to
-  `~/.config/cosmic-ext-applet-volumes/shares` (one address per line, never a password) so the share
+  `~/.config/cosmic-applet-volumes/shares` (one address per line, never a password) so the share
   stays in the list after you unmount it. GVfs forgets unmounted shares, which is why the applet keeps
   its own list. While a saved share is unmounted, the button at the end of its row removes it from
   the list.
@@ -142,7 +142,7 @@ Not included: other protocols GVfs supports (WebDAV, FTP), and browsing the netw
 A `flake.nix` is included.
 
 ```sh
-nix build            # ./result/bin/cosmic-ext-applet-volumes
+nix build            # ./result/bin/cosmic-applet-volumes
 nix develop          # cargo, clippy, rustfmt, rust-analyzer, just, dbus-daemon
 nix flake check      # unit tests + the end-to-end test
 ```
@@ -153,15 +153,15 @@ already enables both as a side effect of enabling gvfs, so this only makes the d
 
 ```nix
 {
-  inputs.volumes.url = "github:YOU/cosmic-ext-applet-volumes"; # or a git+file:// / path: URL
+  inputs.volumes.url = "github:KemonoElite/cosmic-applet-volumes"; # or a git+file:// / path: URL
   # ...
   # in your configuration:
   imports = [ inputs.volumes.nixosModules.default ];
-  programs.cosmic-ext-applet-volumes.enable = true;
+  programs.cosmic-applet-volumes.enable = true;
 }
 ```
 
-Or just add `pkgs.cosmic-ext-applet-volumes` after applying `overlays.default`, or use
+Or just add `pkgs.cosmic-applet-volumes` after applying `overlays.default`, or use
 `packages.<system>.default` directly. Then add "Volumes" to the panel in COSMIC Settings.
 
 Notes:
@@ -214,7 +214,7 @@ neither filesystem; only the detection logic is unit-tested), and any real phone
 ```
 Cargo.toml                       workspace, dependency pins as in cosmic-applets
 flake.nix                        Nix package, overlay, NixOS module, dev shell, checks
-cosmic-ext-applet-volumes/
+cosmic-applet-volumes/
   src/main.rs                    thin binary: tracing + run()
   src/lib.rs                     run() (what a multicall binary like cosmic-applets calls)
   src/app.rs                     cosmic::Application: state, update, popup view
@@ -223,7 +223,7 @@ cosmic-ext-applet-volumes/
   src/udisks.rs                  UDisks2 types, parsing, filtering, mount/unmount/eject calls
   src/watch.rs                   snapshot + signal-driven refresh, reconnect on failure
   src/localize.rs, i18n.toml     Fluent localisation
-  data/                          desktop entry, symbolic icon
+  data/                          desktop entry, icons (colour for Settings, symbolic)
   tests/e2e.rs                   end-to-end test against a fake UDisks2
 ```
 
@@ -231,9 +231,9 @@ cosmic-ext-applet-volumes/
 
 The crate is written to be a workspace member there. Three edits:
 
-1. root `Cargo.toml`: add `"cosmic-ext-applet-volumes"` to `members`
-2. `cosmic-applets/Cargo.toml`: `cosmic-ext-applet-volumes = { path = "../cosmic-ext-applet-volumes" }`
-3. `cosmic-applets/src/main.rs`: `"cosmic-ext-applet-volumes" => cosmic_ext_applet_volumes::run(),`
+1. root `Cargo.toml`: add `"cosmic-applet-volumes"` to `members`
+2. `cosmic-applets/Cargo.toml`: `cosmic-applet-volumes = { path = "../cosmic-applet-volumes" }`
+3. `cosmic-applets/src/main.rs`: `"cosmic-applet-volumes" => cosmic_applet_volumes::run(),`
 
 and, to install it with the others, a symlink/desktop entry line in that repo's `justfile`
 (and an xdgen entry in `cosmic-applets/build.rs` plus strings in `i18n/*/desktop_entries.ftl` if
@@ -259,15 +259,16 @@ to their `Cargo.lock`.
 | | |
 |---|---|
 | Display name | Volumes |
-| Application ID | `local.cosmicext.Volumes` |
-| Crate / binary | `cosmic-ext-applet-volumes` |
+| Application ID | `io.github.KemonoElite.Volumes` |
+| Crate / binary | `cosmic-applet-volumes` |
 
-The application ID is a placeholder in the reserved `local` namespace, chosen so that it does not
-claim anyone's real domain or GitHub account. It is **not** the original applet's ID, so the two can
-be installed side by side, and a panel layout that referenced the old applet will not pick this one
-up automatically: add "Volumes" in COSMIC Settings. If you fork this under a domain you own, change
+The application ID follows the `io.github.<user>.<Name>` convention for projects hosted on GitHub.
+It is **not** the original applet's ID, so the two can be installed side by side, and a panel
+layout that referenced the old applet (or an earlier build of this one, which used
+`local.cosmicext.Volumes`) will not pick this one up automatically: add "Volumes" in COSMIC
+Settings. If you fork this under a domain or account of your own, change
 `APP_ID` in `src/app.rs` and the `appid` variable in the `justfile`, and rename the desktop entry and
-icon in `data/` to match.
+icons in `data/` to match.
 
 ## License and credit
 
