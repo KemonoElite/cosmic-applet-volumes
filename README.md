@@ -53,7 +53,7 @@ WebDAV, FTP and browsing the network for servers aren't supported.
 
 English is complete. Czech, Polish and Swedish translate only the empty-list message and fall back to English for everything else, so translation updates are welcome.
 
-To add or finish a language, copy `cosmic-applet-volumes/i18n/en/cosmic_applet_volumes.ftl` into a locale directory under `cosmic-applet-volumes/i18n/`. Translate the text to the right of each `=` and leave the keys unchanged.
+To add or finish a language, copy `i18n/en/cosmic_applet_volumes.ftl` into a locale directory under `i18n/`. Translate the text to the right of each `=` and leave the keys unchanged.
 
 Error messages from UDisks2, GVfs and the servers themselves keep their own wording and language.
 

@@ -14,82 +14,7 @@
       ];
       forAllSystems = f: lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
 
-      cargoToml = (fromTOML (builtins.readFile ./cosmic-applet-volumes/Cargo.toml)).package;
-
-      # Packaged the way nixpkgs packages cosmic-applets: libcosmicAppHook takes care of the
-      # libraries libcosmic/iced load at run time (wayland, xkbcommon, ...) and of the icon and
-      # theme search paths, and the justfile does the installing.
-      package =
-        pkgs:
-        pkgs.callPackage (
-          {
-            lib,
-            stdenv,
-            rustPlatform,
-            just,
-            pkg-config,
-            util-linuxMinimal, # `rev`, used by the justfile's icon install recipe
-            libcosmicAppHook,
-            glib, # GIO, for phones (MTP) through GVfs
-          }:
-          rustPlatform.buildRustPackage {
-            pname = cargoToml.name;
-            version = cargoToml.version;
-
-            src = lib.fileset.toSource {
-              root = ./.;
-              fileset = lib.fileset.unions [
-                ./Cargo.toml
-                ./Cargo.lock
-                ./clippy.toml
-                ./justfile
-                ./cosmic-applet-volumes
-              ];
-            };
-
-            # Fetches the git dependencies (libcosmic and friends) at their locked revisions,
-            # so there is no cargoHash to keep up to date. Fine for a flake of your own; it is
-            # not accepted for packages inside nixpkgs.
-            cargoLock = {
-              lockFile = ./Cargo.lock;
-              allowBuiltinFetchGit = true;
-            };
-
-            nativeBuildInputs = [
-              just
-              pkg-config
-              util-linuxMinimal
-              libcosmicAppHook
-            ];
-
-            buildInputs = [ glib ];
-
-            dontUseJustBuild = true;
-            dontUseJustCheck = true;
-
-            justFlags = [
-              "--set"
-              "prefix"
-              (placeholder "out")
-              "--set"
-              "target"
-              "${stdenv.hostPlatform.rust.cargoShortTarget}/release"
-            ];
-
-            # Tests run as `nix flake check` (see `checks` below) rather than on every build.
-            doCheck = false;
-
-            meta = {
-              description = "COSMIC panel applet to open, mount and safely remove drives, phones and network shares";
-              longDescription = ''
-                Unmaintained: no maintainer, no support, no warranty. Use at your own risk.
-              '';
-              license = lib.licenses.gpl3Only;
-              mainProgram = cargoToml.name;
-              platforms = lib.platforms.linux;
-            };
-          }
-        ) { };
+      package = pkgs: pkgs.callPackage ./package.nix { };
     in
     {
       packages = forAllSystems (pkgs: rec {
@@ -106,8 +31,9 @@
       # NixOS module: installs the applet and turns on the two services it relies on: UDisks2
       # (disks) and GVfs (phones over MTP and Samba, NFS and SFTP shares: its nixpkgs package is
       # built with libmtp, samba and libnfs and hard-codes the path to openssh's ssh, and the
-      # module brings the libmtp udev rules, FUSE and the GIO modules). services.desktopManager.cosmic already enables both as a side effect of
-      # enabling gvfs; this makes the dependency explicit.
+      # module brings the libmtp udev rules, FUSE and the GIO modules).
+      # services.desktopManager.cosmic already enables both as a side effect of enabling gvfs;
+      # this makes the dependency explicit.
       #   imports = [ inputs.volumes.nixosModules.default ];
       #   programs.cosmic-applet-volumes.enable = true;
       nixosModules.default =

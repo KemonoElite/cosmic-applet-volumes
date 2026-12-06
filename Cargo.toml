@@ -1,10 +1,13 @@
-[workspace]
-members = ["cosmic-applet-volumes"]
-resolver = "3"
+[package]
+name = "cosmic-applet-volumes"
+version = "0.2.0"
+edition = "2024"
+license = "GPL-3.0-only"
+description = "Panel applet for the COSMIC desktop: list, mount and safely remove volumes"
 
-# Pinned the same way as pop-os/cosmic-applets so both build against the same libcosmic.
-[workspace.dependencies]
-cosmic-launch = { git = "https://github.com/pop-os/libcosmic" }
+# libcosmic is pinned the same way as pop-os/cosmic-applets so both build against the same one.
+[dependencies]
+cosmic-launch = { git = "https://github.com/pop-os/libcosmic", features = ["tokio"] }
 futures = "0.3"
 gio = "0.21"
 i18n-embed = { version = "0.16.0", features = [
@@ -24,9 +27,18 @@ libcosmic = { git = "https://github.com/pop-os/libcosmic", default-features = fa
 rust-embed = "8.11.0"
 tokio = { version = "1.49.0", features = ["full"] }
 tracing = "0.1"
-tracing-log = "0.2.0"
 tracing-subscriber = { version = "0.3.22", features = ["env-filter"] }
-zbus = { version = "6.2.1", default-features = false, features = ["tokio"] }
+zbus = { version = "6.2.1", default-features = false, features = ["tokio", "proxy"] }
+
+[dev-dependencies]
+zbus = { version = "6.2.1", default-features = false, features = [
+    "tokio",
+    "proxy",
+    "object-manager",
+] }
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
 
 [profile.release]
 opt-level = 3

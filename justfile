@@ -51,12 +51,12 @@ clean-dist: clean
     rm -rf .cargo vendor vendor.tar target
 
 _install_icons:
-    find {{ name }}/'data'/'icons' -type f -exec echo {} \; | rev | cut -d'/' -f-3 | rev | xargs -d '\n' -I {} install -Dm0644 {{ name }}/'data'/'icons'/{} {{ iconsdir }}/{}
+    find data/icons -type f -exec echo {} \; | rev | cut -d'/' -f-3 | rev | xargs -d '\n' -I {} install -Dm0644 data/icons/{} {{ iconsdir }}/{}
 
 # Installs files into the system
 install: _install_icons
     install -Dm0755 {{ targetdir }}/{{ target }}/{{ name }} {{ bindir }}/{{ name }}
-    install -Dm0644 {{ name }}/data/{{ appid }}.desktop {{ sharedir }}/applications/{{ appid }}.desktop
+    install -Dm0644 data/{{ appid }}.desktop {{ sharedir }}/applications/{{ appid }}.desktop
 
 # Uninstalls installed files
 uninstall:

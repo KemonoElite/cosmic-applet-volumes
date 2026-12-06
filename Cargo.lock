@@ -914,6 +914,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "cosmic-applet-volumes"
+version = "0.2.0"
+dependencies = [
+ "cosmic-launch",
+ "futures",
+ "gio",
+ "i18n-embed",
+ "i18n-embed-fl",
+ "libcosmic",
+ "rust-embed",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "zbus 6.2.1",
+]
+
+[[package]]
 name = "cosmic-client-toolkit"
 version = "0.2.0"
 source = "git+https://github.com/pop-os/cosmic-protocols?rev=c0cff4d#c0cff4db14c37ed954983158e4055aa94c7741d9"
@@ -954,24 +971,6 @@ source = "git+https://github.com/pop-os/libcosmic#dd108aa99d7306110eef06da43eafc
 dependencies = [
  "quote",
  "syn 3.0.9",
-]
-
-[[package]]
-name = "cosmic-applet-volumes"
-version = "0.2.0"
-dependencies = [
- "cosmic-launch",
- "futures",
- "gio",
- "i18n-embed",
- "i18n-embed-fl",
- "libcosmic",
- "rust-embed",
- "tokio",
- "tracing",
- "tracing-log",
- "tracing-subscriber",
- "zbus 6.2.1",
 ]
 
 [[package]]
